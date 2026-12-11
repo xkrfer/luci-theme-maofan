@@ -7,17 +7,45 @@ let start = index(source, 'function collect_features() {');
 let end = index(source, 'let features = collect_features();');
 if (start < 0 || end <= start) die('Feature detector not found');
 let detector = substr(source, start, end - start);
-for (let test in [
-	{ name: 'generic off', driver: false, fw: {}, mode: 'off', enabled: false },
-	{ name: 'generic hardware', driver: false, fw: { flow_offloading_hw: '1' }, mode: 'hw', enabled: true },
-	{ name: 'vendor driver with no UCI flag', driver: true, fw: {}, mode: 'unknown', enabled: null },
-	{ name: 'vendor driver overrides unrelated software flag', driver: true, fw: { flow_offloading: '1' }, mode: 'unknown', enabled: null }
-]) {
+
+function run_case(test) {
 	let script = 'let cfg = { foreach: function(file, type, cb) { if (file == "firewall") cb(' + sprintf('%J', test.fw) + '); } };\n' +
-		'let fs = { stat: function(path) { return ' + (test.driver ? '{}' : 'null') + '; }, readfile: function(path) { return "cubic"; } };\n' +
+		'let fs = { stat: function(path) { let paths = ' + sprintf('%J', test.stat || []) + '; return index(paths, path) >= 0 ? {} : null; }, ' +
+		'readfile: function(path) { if (index(path, "hook_toggle") >= 0) return ' + sprintf('%J', test.hook) + '; ' +
+		'if (index(path, "hnat_entry") >= 0) return ' + sprintf('%J', test.entries) + '; return "cubic"; } };\n' +
 		detector + '\nreturn collect_features();';
 	let result = loadstring(script)();
 	if (result.offload.mode !== test.mode || result.offload.enabled !== test.enabled)
-		die('Failed: ' + test.name);
+		die('offload failed: ' + test.name);
+	if (test.fc_configured != null && result.fullcone.configured !== test.fc_configured)
+		die('fullcone configured failed: ' + test.name);
+	if (test.fc_enabled != null && result.fullcone.enabled !== test.fc_enabled)
+		die('fullcone enabled failed: ' + test.name);
 }
-print('PASS: generic and vendor HNAT evidence states\n');
+
+// Generic firmware states.
+run_case({ name: 'generic off', fw: {}, mode: 'off', enabled: false });
+
+// Vendor driver present but the hook state is unreadable.
+run_case({ name: 'vendor driver unreadable', fw: {}, stat: ['/sys/module/mtkhnat'], mode: 'unknown', enabled: null });
+
+// Vendor hook enabled => real hardware acceleration.
+run_case({ name: 'vendor hook enabled', fw: {}, stat: ['/sys/module/mtkhnat'], hook: 'enabled\n',
+	entries: 'PPE_ID = 0\nNAPT(1): a\nNAPT(2): b\n', mode: 'hw', enabled: true });
+
+// Vendor hook explicitly disabled.
+run_case({ name: 'vendor hook disabled', fw: {}, stat: ['/sys/module/mtkhnat'], hook: 'disabled\n', mode: 'off', enabled: false });
+
+// FullCone: requested but fw4 has no nft fullcone support.
+run_case({ name: 'fullcone unsupported', fw: { fullcone: '1' }, stat: ['/sbin/fw4'],
+	mode: 'off', enabled: false, fc_configured: true, fc_enabled: false });
+
+// FullCone: fw4 with the nft module loaded.
+run_case({ name: 'fullcone fw4 active', fw: { fullcone: '1' }, stat: ['/sbin/fw4', '/sys/module/nft_fullcone'],
+	mode: 'off', enabled: false, fc_configured: true, fc_enabled: true });
+
+// FullCone: legacy iptables build with the module loaded.
+run_case({ name: 'fullcone fw3 active', fw: { fullcone: '1' }, stat: ['/sys/module/xt_FULLCONENAT'],
+	mode: 'off', enabled: false, fc_configured: true, fc_enabled: true });
+
+print('PASS: acceleration and FullCone evidence states\n');

@@ -421,25 +421,79 @@ function collect_features() {
 	else
 		offload = { enabled: false, mode: 'off', label: '未开启加速' };
 
-	// Vendor MTK HNAT is independent of firewall flow_offloading flags.
-	// A loaded driver does not prove that hooks or individual flows are active.
-	if (fs.stat('/sys/module/mtkhnat'))
-		offload = {
-			enabled: null, mode: 'unknown', label: 'HNAT 待确认',
-			detail: '检测到 MTK HNAT 驱动；无法确认运行开关或流量是否实际卸载，不能据此判断加速已关闭。'
-		};
+	// Vendor MTK HNAT ignores the generic flow_offloading flags. A loaded
+	// driver alone proves nothing, so read the vendor debugfs state instead.
+	if (fs.stat('/sys/module/mtkhnat')) {
+		let hook = fs.readfile('/sys/kernel/debug/hnat/hook_toggle');
+		let hook_state = null;
+		if (hook != null) {
+			let h = lc(trim('' + hook));
+			if (index(h, 'enabled') >= 0 || h == '1' || h == 'on')
+				hook_state = true;
+			else if (index(h, 'disabled') >= 0 || h == '0' || h == 'off')
+				hook_state = false;
+		}
+
+		let flows = null;
+		if (hook_state === true) {
+			let table = fs.readfile('/sys/kernel/debug/hnat/hnat_entry');
+			if (table != null) {
+				flows = 0;
+				for (let row in split('' + table, '\n'))
+					if (index(row, 'NAPT(') >= 0)
+						flows++;
+			}
+		}
+
+		if (hook_state === true)
+			offload = {
+				enabled: true, mode: 'hw', label: '硬件加速',
+				detail: 'MTK HNAT 已启用' + (flows != null ? '，当前 ' + sprintf('%d', flows) + ' 条加速流' : '')
+			};
+		else if (hook_state === false)
+			offload = {
+				enabled: false, mode: 'off', label: '未开启加速',
+				detail: 'MTK HNAT 驱动已加载，但硬件加速钩子未启用。'
+			};
+		else
+			offload = {
+				enabled: null, mode: 'unknown', label: 'HNAT 待确认',
+				detail: '检测到 MTK HNAT 驱动，但无法读取运行开关；不能据此判断加速状态。'
+			};
+	}
 
 	let cca = lc(trim(fs.readfile('/proc/sys/net/ipv4/tcp_congestion_control') ?? ''));
+	let cca_list = lc(trim(fs.readfile('/proc/sys/net/ipv4/tcp_available_congestion_control') ?? ''));
 	let congestion = {
 		enabled: cca == 'bbr' || cca == 'bbr2' || cca == 'bbr3',
 		algo: cca || null,
+		bbr_available: index(cca_list, 'bbr') >= 0,
 		label: cca ? (uc(cca) + (index(cca, 'bbr') == 0 ? ' 拥塞控制' : ' 算法')) : null
 	};
 
-	// When TurboACC explicitly configures fullcone, follow it instead of stale firewall.@defaults[0].fullcone
+	// When TurboACC explicitly configures fullcone, follow it instead of stale firewall.@defaults[0].fullcone.
+	// The UCI flag only requests fullcone: fw4 disables it when the kernel lacks
+	// the nft fullcone expression, so report whether it can actually work.
+	let fc_configured = ta_has_fc ? ta_fc : fw_fc;
+	let fc_enabled = false, fc_detail = null;
+	if (fc_configured) {
+		let has_fw4 = fs.stat('/usr/sbin/fw4') ?? fs.stat('/sbin/fw4');
+		let has_nft = fs.stat('/sys/module/nft_fullcone');
+		let has_ipt = fs.stat('/sys/module/xt_FULLCONENAT');
+		if (has_nft != null)
+			fc_enabled = true;
+		else if (has_fw4 == null && has_ipt != null)
+			fc_enabled = true;
+		else
+			fc_detail = (has_fw4 != null)
+				? '已请求开启，但防火墙为 fw4 且内核未提供 nft-fullcone，FullCone 实际未生效。'
+				: '已请求开启，但 fullconenat 模块未加载，FullCone 实际未生效。';
+	}
 	let fullcone = {
-		enabled: ta_has_fc ? ta_fc : fw_fc,
-		label: 'FullCone NAT'
+		enabled: fc_enabled,
+		configured: fc_configured,
+		label: 'FullCone NAT',
+		detail: fc_detail
 	};
 
 	return { offload, congestion, fullcone };

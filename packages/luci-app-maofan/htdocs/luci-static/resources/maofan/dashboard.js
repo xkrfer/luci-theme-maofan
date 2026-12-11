@@ -2933,14 +2933,18 @@ function mount(root, api) {
 		}
 		var cca = feat.congestion || {};
 		var ccaAlgo = cca.algo ? String(cca.algo).toUpperCase() : '未检测';
-		var ccaText = cca.enabled ? (ccaAlgo + ' 加速') : (ccaAlgo + ' 默认');
+		var ccaText = cca.enabled ? (ccaAlgo + ' 加速') : ccaAlgo;
 		var fc = feat.fullcone || {};
 		var fcOn = !!fc.enabled;
+		var fcConfigured = !!fc.configured;
+		var fcText = fcOn ? '已开启' : (fcConfigured ? '未生效' : '已关闭');
+		var fcCls = fcOn ? 'is-on' : (fcConfigured ? 'is-warn' : 'is-off');
+		var fcTip = fc.detail || (fcOn ? '全锥形 NAT 已开启' : (fcConfigured ? '配置已开启，但当前未生效' : '全锥形 NAT 当前已关闭'));
 
 		ui.featuresWrap.replaceChildren(
 			makeFeatTile('流量加速', offText, offCls, off.detail || (off.mode === 'hw' ? '已开启硬件流量加速（最佳性能）' : (off.enabled ? ('当前为' + (off.label || offText) + '（软件加速，未开启硬件加速）') : '未开启硬件加速、SFE 或软件流量卸载'))),
-			makeFeatTile('拥塞控制', ccaText, cca.enabled ? 'is-on' : 'is-off', cca.enabled ? ('已启用 ' + ccaAlgo + ' TCP 拥塞控制算法') : ('当前使用内核默认算法 ' + ccaAlgo + '，未开启 BBR')),
-			makeFeatTile('FullCone NAT', fcOn ? '已开启' : '已关闭', fcOn ? 'is-on' : 'is-off', fcOn ? '全锥形 NAT 已开启' : '全锥形 NAT 当前已关闭')
+			makeFeatTile('拥塞控制', ccaText, cca.enabled ? 'is-on' : 'is-off', cca.enabled ? ('已启用 ' + ccaAlgo + ' TCP 拥塞控制算法') : (cca.bbr_available ? ('当前使用 ' + ccaAlgo + '，未开启 BBR') : ('当前使用 ' + ccaAlgo + '；内核未提供 BBR 模块'))),
+			makeFeatTile('FullCone NAT', fcText, fcCls, fcTip)
 		);
 		ui.featuresWrap.style.display = '';
 

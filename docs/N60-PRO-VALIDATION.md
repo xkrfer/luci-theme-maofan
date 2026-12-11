@@ -21,12 +21,26 @@ Validated on Netcore N60 Pro (512 MB RAM / 128 MB NAND), ImmortalWrt
 
 ## Compatibility correction
 
-The vendor `mtkhnat` module was present, but neither standard firewall
-flow-offloading flags nor TurboACC settings described its runtime state.
-Previously the dashboard incorrectly reported acceleration as disabled.
-It now reports **HNAT 待确认**, with a tooltip explaining that driver presence
-does not establish whether hooks or individual flows are active. No HNAT
-settings are modified. Generic firmware retains its existing detection.
+The vendor `mtkhnat` module ignores the standard firewall flow-offloading
+flags, so the dashboard previously reported acceleration as disabled while
+`/sys/kernel/debug/hnat/hook_toggle` read `enabled` and the flow table held
+accelerated entries. The detector now reads the vendor hook state and counts
+`NAPT(` rows in `hnat_entry`, reporting **硬件加速** with the live flow count.
+When the hook state cannot be read it falls back to **HNAT 待确认** instead of
+guessing. No HNAT settings are modified. Generic firmware keeps its existing
+detection.
+
+TCP congestion control reads `tcp_congestion_control` (cubic on this build).
+`tcp_available_congestion_control` contains only `reno cubic`, so the tile
+says **CUBIC 默认** and the tooltip states that the kernel provides no BBR
+module rather than implying BBR is merely switched off.
+
+FullCone NAT previously followed `firewall.@defaults[0].fullcone` alone. On
+this build the flag is set, but `fw4 print` reports `nft_try_fullcone failed,
+disable fullcone globally`: the image ships `kmod-ipt-fullconenat` without
+`nft_fullcone`, so fw4 cannot implement it. The tile now reports **未生效**
+with a tooltip rather than claiming NAT is open. Installing `kmod-nft-fullcone`
+(and restarting the firewall) would make the configured flag effective.
 
 ## Limits and review
 
