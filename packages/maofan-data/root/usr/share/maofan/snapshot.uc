@@ -421,6 +421,14 @@ function collect_features() {
 	else
 		offload = { enabled: false, mode: 'off', label: '未开启加速' };
 
+	// Vendor MTK HNAT is independent of firewall flow_offloading flags.
+	// A loaded driver does not prove that hooks or individual flows are active.
+	if (fs.stat('/sys/module/mtkhnat'))
+		offload = {
+			enabled: null, mode: 'unknown', label: 'HNAT 待确认',
+			detail: '检测到 MTK HNAT 驱动；无法确认运行开关或流量是否实际卸载，不能据此判断加速已关闭。'
+		};
+
 	let cca = lc(trim(fs.readfile('/proc/sys/net/ipv4/tcp_congestion_control') ?? ''));
 	let congestion = {
 		enabled: cca == 'bbr' || cca == 'bbr2' || cca == 'bbr3',

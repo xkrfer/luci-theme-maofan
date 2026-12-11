@@ -2927,6 +2927,10 @@ function mount(root, api) {
 		var offLabelMap = { hw: '硬件加速', sfe: 'SFE 加速', sw: '软件卸载' };
 		var offText = off.enabled ? (offLabelMap[off.mode] || off.label || '已开启') : '已关闭';
 		var offCls = !off.enabled ? 'is-off' : (off.mode === 'hw' ? 'is-on' : 'is-warn');
+		if (off.mode === 'unknown') {
+			offText = off.label || '状态未知';
+			offCls = 'is-warn';
+		}
 		var cca = feat.congestion || {};
 		var ccaAlgo = cca.algo ? String(cca.algo).toUpperCase() : '未检测';
 		var ccaText = cca.enabled ? (ccaAlgo + ' 加速') : (ccaAlgo + ' 默认');
@@ -2934,7 +2938,7 @@ function mount(root, api) {
 		var fcOn = !!fc.enabled;
 
 		ui.featuresWrap.replaceChildren(
-			makeFeatTile('流量加速', offText, offCls, off.mode === 'hw' ? '已开启硬件流量加速（最佳性能）' : (off.enabled ? ('当前为' + (off.label || offText) + '（软件加速，未开启硬件加速）') : '未开启硬件加速、SFE 或软件流量卸载')),
+			makeFeatTile('流量加速', offText, offCls, off.detail || (off.mode === 'hw' ? '已开启硬件流量加速（最佳性能）' : (off.enabled ? ('当前为' + (off.label || offText) + '（软件加速，未开启硬件加速）') : '未开启硬件加速、SFE 或软件流量卸载'))),
 			makeFeatTile('拥塞控制', ccaText, cca.enabled ? 'is-on' : 'is-off', cca.enabled ? ('已启用 ' + ccaAlgo + ' TCP 拥塞控制算法') : ('当前使用内核默认算法 ' + ccaAlgo + '，未开启 BBR')),
 			makeFeatTile('FullCone NAT', fcOn ? '已开启' : '已关闭', fcOn ? 'is-on' : 'is-off', fcOn ? '全锥形 NAT 已开启' : '全锥形 NAT 当前已关闭')
 		);
