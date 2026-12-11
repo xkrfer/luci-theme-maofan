@@ -472,26 +472,37 @@ function collect_features() {
 	};
 
 	// When TurboACC explicitly configures fullcone, follow it instead of stale firewall.@defaults[0].fullcone.
-	// The UCI flag only requests fullcone: fw4 disables it when the kernel lacks
-	// the nft fullcone expression, so report whether it can actually work.
+	// The UCI flag alone is not evidence: fw4 drops it when the nft fullcone
+	// expression is missing. This vendor tree instead patches nf_nat_masquerade
+	// with a nat_mode switch that makes UDP masquerade full cone by itself.
 	let fc_configured = ta_has_fc ? ta_fc : fw_fc;
-	let fc_enabled = false, fc_detail = null;
-	if (fc_configured) {
-		let has_fw4 = fs.stat('/usr/sbin/fw4') ?? fs.stat('/sbin/fw4');
-		let has_nft = fs.stat('/sys/module/nft_fullcone');
-		let has_ipt = fs.stat('/sys/module/xt_FULLCONENAT');
-		if (has_nft != null)
-			fc_enabled = true;
-		else if (has_fw4 == null && has_ipt != null)
-			fc_enabled = true;
-		else
-			fc_detail = (has_fw4 != null)
-				? '已请求开启，但防火墙为 fw4 且内核未提供 nft-fullcone，FullCone 实际未生效。'
-				: '已请求开启，但 fullconenat 模块未加载，FullCone 实际未生效。';
+	let fc_mech = null;
+	let has_fw4 = fs.stat('/usr/sbin/fw4') ?? fs.stat('/sbin/fw4');
+	if (fs.stat('/sys/module/nft_fullcone') != null)
+		fc_mech = 'nft';
+	else {
+		let nat_mode = fs.readfile('/proc/sys/net/netfilter/nf_conntrack_nat_mode');
+		if (nat_mode != null && trim('' + nat_mode) != '' && trim('' + nat_mode) != '0')
+			fc_mech = 'kernel';
+		else if (has_fw4 == null && fs.stat('/sys/module/xt_FULLCONENAT') != null)
+			fc_mech = 'ipt';
 	}
+	let fc_enabled = (fc_mech != null);
+	let fc_detail = null;
+	if (fc_mech == 'nft')
+		fc_detail = 'fw4 的 nft-fullcone 已加载，全锥形 NAT 生效。';
+	else if (fc_mech == 'ipt')
+		fc_detail = 'iptables fullconenat 模块已加载，全锥形 NAT 生效。';
+	else if (fc_mech == 'kernel')
+		fc_detail = '内核 nat_mode 已启用（nf_conntrack_nat_mode=' + trim('' + fs.readfile('/proc/sys/net/netfilter/nf_conntrack_nat_mode')) + '），UDP 全锥生效；fw4 的 fullcone 选项在本内核不可用。';
+	else if (fc_configured)
+		fc_detail = (has_fw4 != null)
+			? '已请求开启，但防火墙为 fw4 且内核既无 nft-fullcone 也无 nat_mode，FullCone 实际未生效。'
+			: '已请求开启，但 fullconenat 模块未加载，FullCone 实际未生效。';
 	let fullcone = {
 		enabled: fc_enabled,
 		configured: fc_configured,
+		mechanism: fc_mech,
 		label: 'FullCone NAT',
 		detail: fc_detail
 	};

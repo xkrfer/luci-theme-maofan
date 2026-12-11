@@ -36,11 +36,15 @@ says **CUBIC 默认** and the tooltip states that the kernel provides no BBR
 module rather than implying BBR is merely switched off.
 
 FullCone NAT previously followed `firewall.@defaults[0].fullcone` alone. On
-this build the flag is set, but `fw4 print` reports `nft_try_fullcone failed,
-disable fullcone globally`: the image ships `kmod-ipt-fullconenat` without
-`nft_fullcone`, so fw4 cannot implement it. The tile now reports **未生效**
-with a tooltip rather than claiming NAT is open. Installing `kmod-nft-fullcone`
-(and restarting the firewall) would make the configured flag effective.
+this build `fw4 print` reports `nft_try_fullcone failed, disable fullcone
+globally` because the 6.6 kernel has no nft fullcone expression and the image
+only ships `kmod-ipt-fullconenat`. However this vendor tree also carries the
+BCM conntrack patch, which exposes
+`/proc/sys/net/netfilter/nf_conntrack_nat_mode` (default `1`) and makes UDP
+masquerade full cone on its own. The tile therefore reports **已开启** with a
+tooltip naming the kernel mechanism, and falls back to **未生效** only when no
+mechanism is present. No `kmod-nft-fullcone` package exists in this tree and
+none is needed for UDP.
 
 ## Limits and review
 

@@ -12,7 +12,8 @@ function run_case(test) {
 	let script = 'let cfg = { foreach: function(file, type, cb) { if (file == "firewall") cb(' + sprintf('%J', test.fw) + '); } };\n' +
 		'let fs = { stat: function(path) { let paths = ' + sprintf('%J', test.stat || []) + '; return index(paths, path) >= 0 ? {} : null; }, ' +
 		'readfile: function(path) { if (index(path, "hook_toggle") >= 0) return ' + sprintf('%J', test.hook) + '; ' +
-		'if (index(path, "hnat_entry") >= 0) return ' + sprintf('%J', test.entries) + '; return "cubic"; } };\n' +
+		'if (index(path, "hnat_entry") >= 0) return ' + sprintf('%J', test.entries) + '; ' +
+		'if (index(path, "nf_conntrack_nat_mode") >= 0) return ' + sprintf('%J', test.nat_mode) + '; return "cubic"; } };\n' +
 		detector + '\nreturn collect_features();';
 	let result = loadstring(script)();
 	if (result.offload.mode !== test.mode || result.offload.enabled !== test.enabled)
@@ -46,6 +47,11 @@ run_case({ name: 'fullcone fw4 active', fw: { fullcone: '1' }, stat: ['/sbin/fw4
 
 // FullCone: legacy iptables build with the module loaded.
 run_case({ name: 'fullcone fw3 active', fw: { fullcone: '1' }, stat: ['/sys/module/xt_FULLCONENAT'],
+	mode: 'off', enabled: false, fc_configured: true, fc_enabled: true });
+
+
+// FullCone: vendor kernel nat_mode provides UDP full cone without nft-fullcone.
+run_case({ name: 'fullcone via kernel nat_mode', fw: { fullcone: '1' }, stat: ['/sbin/fw4'], nat_mode: '1\n',
 	mode: 'off', enabled: false, fc_configured: true, fc_enabled: true });
 
 print('PASS: acceleration and FullCone evidence states\n');
